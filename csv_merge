@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV結合ツール (Single-File Merger)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .drop-zone {
+            transition: all 0.3s ease;
+            border: 2px dashed #cbd5e1;
+        }
+        .drop-zone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            transform: scale(1.01);
+        }
+        .file-card {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen py-8 px-4">
+    <div class="max-w-3xl mx-auto">
+        <!-- Header -->
+        <div class="bg-white rounded-2xl shadow-sm p-8 mb-6 border border-slate-200">
+            <h1 class="text-2xl font-bold text-slate-800 mb-2 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                CSV結合ツール
+            </h1>
+            <p class="text-slate-500">
+                同じフォーマットの複数のCSVファイルをアップロードして、1つのファイルにまとめます。<br>
+                <span class="text-xs font-semibold text-blue-600">※データはサーバーに送信されず、ブラウザ内のみで処理されます。</span>
+            </p>
+        </div>
+
+        <!-- Upload Zone -->
+        <div id="dropZone" class="drop-zone bg-white rounded-2xl p-10 text-center cursor-pointer mb-6">
+            <input type="file" id="fileInput" multiple accept=".csv" class="hidden">
+            <div class="flex flex-col items-center">
+                <div class="bg-blue-50 p-4 rounded-full mb-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                </div>
+                <p class="text-lg font-medium text-slate-700">クリックしてファイルを選択、またはドラッグ＆ドロップ</p>
+                <p class="text-sm text-slate-400 mt-1">複数のCSVファイルを選択できます</p>
+            </div>
+        </div>
+
+        <!-- Options & Action -->
+        <div id="actionPanel" class="hidden space-y-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                <h3 class="font-semibold text-slate-700 mb-3">選択されたファイル (<span id="fileCount">0</span>)</h3>
+                <div id="fileList" class="space-y-2 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
+                    <!-- File list items will appear here -->
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-xl p-4">
+                <div class="flex items-center gap-4">
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                        <input type="checkbox" id="skipHeader" checked class="w-4 h-4 text-blue-600 border-gray-300 rounded">
+                        2ファイル目以降のヘッダーを無視する
+                    </label>
+                </div>
+                <button id="mergeBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-lg shadow-blue-200 transition-all flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    結合してダウンロード
+                </button>
+            </div>
+        </div>
+
+        <!-- Success Message -->
+        <div id="statusMsg" class="hidden mt-4 p-4 rounded-xl text-center font-medium"></div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const fileList = document.getElementById('fileList');
+        const actionPanel = document.getElementById('actionPanel');
+        const fileCountSpan = document.getElementById('fileCount');
+        const mergeBtn = document.getElementById('mergeBtn');
+        const statusMsg = document.getElementById('statusMsg');
+        const skipHeaderCheckbox = document.getElementById('skipHeader');
+
+        let selectedFiles = [];
+
+        // Interaction
+        dropZone.addEventListener('click', () => fileInput.click());
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        function handleFiles(files) {
+            const csvFiles = Array.from(files).filter(file => file.name.endsWith('.csv'));
+            
+            if (csvFiles.length === 0) {
+                showMessage('CSVファイルを選択してください。', 'bg-red-100 text-red-600');
+                return;
+            }
+
+            selectedFiles = [...selectedFiles, ...csvFiles];
+            updateUI();
+        }
+
+        function removeFile(indexText) {
+            const index = parseInt(indexText);
+            selectedFiles.splice(index, 1);
+            updateUI();
+        }
+
+        function updateUI() {
+            fileList.innerHTML = '';
+            fileCountSpan.textContent = selectedFiles.length;
+
+            if (selectedFiles.length > 0) {
+                actionPanel.classList.remove('hidden');
+                selectedFiles.forEach((file, index) => {
+                    const div = document.createElement('div');
+                    div.className = 'file-card flex items-center justify-between p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm';
+                    div.innerHTML = `
+                        <div class="flex items-center gap-3 overflow-hidden">
+                            <span class="text-slate-400 font-mono text-xs">${index + 1}</span>
+                            <span class="text-slate-700 font-medium truncate">${file.name}</span>
+                            <span class="text-slate-400 text-xs shrink-0">(${(file.size / 1024).toFixed(1)} KB)</span>
+                        </div>
+                        <button onclick="removeFile('${index}')" class="text-slate-400 hover:text-red-500 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    `;
+                    fileList.appendChild(div);
+                });
+            } else {
+                actionPanel.classList.add('hidden');
+            }
+        }
+
+        function showMessage(text, className) {
+            statusMsg.textContent = text;
+            statusMsg.className = `mt-4 p-4 rounded-xl text-center font-medium ${className}`;
+            statusMsg.classList.remove('hidden');
+            setTimeout(() => statusMsg.classList.add('hidden'), 5000);
+        }
+
+        // Logic
+        mergeBtn.addEventListener('click', async () => {
+            if (selectedFiles.length === 0) return;
+
+            mergeBtn.disabled = true;
+            mergeBtn.textContent = '処理中...';
+
+            try {
+                let combinedContent = "";
+                const skipHeader = skipHeaderCheckbox.checked;
+
+                for (let i = 0; i < selectedFiles.length; i++) {
+                    const text = await selectedFiles[i].text();
+                    let lines = text.split(/\r?\n/);
+
+                    // 空行を除去
+                    lines = lines.filter(line => line.trim() !== "");
+
+                    if (i > 0 && skipHeader) {
+                        // 2番目以降のファイルでヘッダーをスキップ
+                        combinedContent += lines.slice(1).join("\n") + "\n";
+                    } else {
+                        // 最初のファイル、またはヘッダーをスキップしない設定
+                        combinedContent += lines.join("\n") + "\n";
+                    }
+                }
+
+                // Download
+                const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), combinedContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                
+                const now = new Date();
+                const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+                
+                link.setAttribute("href", url);
+                link.setAttribute("download", `combined_${timestamp}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                
+                showMessage('結合が完了しました！', 'bg-green-100 text-green-600');
+            } catch (err) {
+                console.error(err);
+                showMessage('エラーが発生しました。', 'bg-red-100 text-red-600');
+            } finally {
+                mergeBtn.disabled = false;
+                mergeBtn.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    結合してダウンロード
+                `;
+            }
+        });
+    </script>
+</body>
+</html>
